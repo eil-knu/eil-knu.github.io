@@ -170,6 +170,7 @@ h1{margin:0;font-size:26px;color:var(--navy)}
   /* 아이폰에서 칸을 누를 때 화면이 확대되지 않게 16px */
   .f input,.f textarea,.f select,.tools input,.doi input,.au input[type=text],#logoKey{font-size:16px}
   .doi{flex-wrap:wrap}.doi input{flex:1 1 180px}
+  .doi.pdf b{flex:1}.doi.pdf .t{order:3;flex-basis:100%;font-size:12.5px;line-height:1.5}
   .au{grid-template-columns:22px auto auto minmax(0,1fr);grid-template-areas:'n name name name' '. f c mv';gap:6px 14px;padding:8px}
   .au.head{display:none}
   .au > span:first-child{grid-area:n}.au > input[type=text]{grid-area:name}
@@ -526,7 +527,7 @@ function drawEditor(k, cur) {
   var d = DRAFT, r = d.row;
   var html = '<div class="edhead"><button class="btn sm back" id="back" type="button">← 목록</button><h2>' + (cur ? esc(cur.ID) + ' 수정' : '새 ' + LABEL[k]) + '</h2></div>';
   if (k === 'patents') html += '<div class="doi"><b>번호</b><input id="pno" placeholder="등록번호 또는 출원번호"><button class="btn sm pri" id="pnoGo">가져오기</button></div><small class="ex bar">예) 국내 등록 10-2984629 · 국내 출원 10-2020-0164721 · 미국 US 11,609,258 · PCT/KR2018/009811 · WO2019/083144 · Google Patents 주소</small>';
-  if (k === 'papers') html += '<div class="doi pdf" id="pdfDrop"><b>원문 PDF</b><span class="t">' + (cur ? '끌어다 놓거나 파일을 고르면 빈 칸과 투고일을 채웁니다' : PDF_HINT) + '</span>' +
+  if (k === 'papers') html += '<div class="doi pdf" id="pdfDrop"><b>원문 PDF</b><span class="t">' + (cur ? 'PDF를 고르거나 끌어다 놓으면 빈 칸과 투고일을 채웁니다' : PDF_HINT) + '</span>' +
     '<label class="btn sm pri">PDF 선택<input type="file" id="pdfFile" accept="application/pdf,.pdf" hidden></label></div>' +
     '<small class="ex bar">' + (d.pdfNote ? esc(d.pdfNote) : 'PDF는 이 브라우저 안에서만 읽고, 어디에도 올리거나 저장하지 않습니다.') + '</small>';
   if (k === 'papers' && !cur) html += '<div class="doi"><b>DOI</b><input id="doi" placeholder="10.1109/TIM.2026.1234567"><button class="btn sm pri" id="doiGo">가져오기</button></div><small class="ex bar">PDF가 없으면 DOI만으로도 가져올 수 있습니다. 예) 10.1109/TIM.2026.1234567</small>';
@@ -789,7 +790,7 @@ function loadPdfJs() {
   });
   return pdfLib;
 }
-var PDF_HINT = '끌어다 놓거나 파일을 고르면 제목·저자·학술지·권호·쪽·DOI·투고일·게재일을 채웁니다';
+var PDF_HINT = 'PDF를 고르거나 끌어다 놓으면 제목·저자·학술지·권호·쪽·DOI·투고일·게재일을 채웁니다';
 
 /** 첫 두 쪽을 읽어 { text, lines(1쪽 줄: s·h), doi, dates, title, authors, venue }를 돌려줍니다. */
 function pdfRead(file) {
