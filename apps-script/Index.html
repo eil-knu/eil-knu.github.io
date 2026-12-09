@@ -372,6 +372,9 @@ function draw() {
   v.classList.toggle('editing', EDITING && VIEW !== 'todo');
   if (VIEW === 'todo') return drawTodo(v);
   var k = VIEW, rs = listRows(k), id = SEL[k];
+  // 같은 탭에서 다시 그릴 때(항목 선택·저장 등)는 목록 스크롤 위치를 유지
+  var oldRows = $('#rows'), keep = oldRows && draw.k === k ? oldRows.scrollTop : 0;
+  draw.k = k;
   var cur = id === 'new' ? null : (find(k, id) || null);
   if (!cur && id !== 'new') { cur = rs[0] || null; SEL[k] = cur ? cur.ID : 'new'; }
   v.innerHTML =
@@ -388,6 +391,7 @@ function draw() {
   // 검색: 입력 칸은 그대로 두고 목록만 다시 그림 (한글 입력이 끊기지 않게)
   $('#q', v).oninput = function () { FILTER[k] = Object.assign({}, FILTER[k], { q: this.value }); drawRows(k); };
   drawRows(k);
+  if (keep) $('#rows').scrollTop = keep;
   drawEditor(k, cur);
 }
 /* 편집 창 보이기: 휴대폰은 맨 위로, 태블릿은 편집 창으로 이동 */
