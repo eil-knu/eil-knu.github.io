@@ -522,10 +522,10 @@ function drawEditor(k, cur) {
   var d = DRAFT, r = d.row;
   var html = '<div class="edhead"><button class="btn sm back" id="back" type="button">← 목록</button><h2>' + (cur ? esc(cur.ID) + ' 수정' : '새 ' + LABEL[k]) + '</h2></div>';
   if (k === 'patents') html += '<div class="doi"><b>번호</b><input id="pno" placeholder="등록번호 또는 출원번호"><button class="btn sm pri" id="pnoGo">가져오기</button></div><small class="ex bar">예) 국내 등록 10-2984629 · 국내 출원 10-2020-0164721 · 미국 US 11,609,258 · PCT/KR2018/009811 · WO2019/083144 · Google Patents 주소</small>';
-  if (k === 'papers' && !cur) html += '<div class="doi"><b>DOI</b><input id="doi" placeholder="10.1109/TIM.2026.1234567"><button class="btn sm pri" id="doiGo">가져오기</button></div><small class="ex bar">예) 10.1109/TIM.2026.1234567 또는 https://doi.org/10.3390/app16189308</small>';
-  if (k === 'papers') html += '<div class="doi pdf" id="pdfDrop"><b>원문 PDF</b><span class="t">여기에 끌어다 놓거나 파일을 고르면 첫 쪽에서 투고일을 읽어 옵니다</span>' +
+  if (k === 'papers') html += '<div class="doi pdf" id="pdfDrop"><b>원문 PDF</b><span class="t">' + (cur ? '끌어다 놓거나 파일을 고르면 빈 칸과 투고일을 채웁니다' : PDF_HINT) + '</span>' +
     '<label class="btn sm pri">PDF 선택<input type="file" id="pdfFile" accept="application/pdf,.pdf" hidden></label></div>' +
-    '<small class="ex bar">' + (d.pdfNote ? esc(d.pdfNote) : 'PDF는 이 브라우저 안에서 날짜만 읽고, 어디에도 올리거나 저장하지 않습니다.') + '</small>';
+    '<small class="ex bar">' + (d.pdfNote ? esc(d.pdfNote) : 'PDF는 이 브라우저 안에서만 읽고, 어디에도 올리거나 저장하지 않습니다.') + '</small>';
+  if (k === 'papers' && !cur) html += '<div class="doi"><b>DOI</b><input id="doi" placeholder="10.1109/TIM.2026.1234567"><button class="btn sm pri" id="doiGo">가져오기</button></div><small class="ex bar">PDF가 없으면 DOI만으로도 가져올 수 있습니다. 예) 10.1109/TIM.2026.1234567</small>';
   html += '<div class="f">' + FIELDS[k].map(function (f) { return fieldHtml(k, f, r, d); }).join('') + '</div>';
   html += '<label class="chk"><input type="checkbox" id="show"' + (r['홈페이지 표시'] === 'Y' ? ' checked' : '') + '> 홈페이지에 표시</label>';
   if (d.confirm) {
@@ -726,34 +726,39 @@ function bindEditor(k, cur) {
       collect(k);
       var r = d.row;
       r['구분'] = w.kind; r['논문 제목'] = w.title; r['저널·학회명'] = w.journal; r['연도'] = w.year; r['월'] = w.month;
-      r['Vol.'] = w.volume; r['No.'] = w.issue; r['페이지/Art. No.'] = w.page; r['게재일'] = w.date; r['ISSN/ISBN'] = w.issn; r['DOI'] = w.doi;
+      r['Vol.'] = w.volume; r['No.'] = w.issue; r['페이지/Art. No.'] = String(w.page || '').replace(/^pp\.\s*/, ''); r['게재일'] = w.date; r['ISSN/ISBN'] = w.issn; r['DOI'] = w.doi;
       if (w.kind === '국제 저널' && !r['등재 구분']) r['등재 구분'] = 'SCIE';
       d.authors = w.authors.map(function (n) { return { name: n, first: false, corr: false }; });
       drawEditor(k, cur);
       toast('DOI에서 가져왔습니다. 공동1저자(¹)·교신(*)만 체크하세요.');
     }).catch(function (e) { b.disabled = false; b.textContent = '가져오기'; toast(errMsg(e), true); });
   };
-  // 원문 PDF → 투고일
+  // 원문 PDF → 논문 정보 전체
   var drop = $('#pdfDrop', ed);
   if (drop) {
     var take = function (file) {
       if (!file) return;
       if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') return toast('PDF 파일만 읽을 수 있습니다.', true);
       $('.t', drop).textContent = file.name + ' 읽는 중…';
-      pdfText(file).then(function (text) {
-        var f = pdfDates(text);
+      var P;
+      pdfRead(file).then(function (p) {
+        P = p;
+        return P.doi ? call('apiCrossref', P.doi).catch(function () { return null; }) : null;
+      }).then(function (w) {
         collect(k);
-        var r = d.row, got = [];
-        if (f.rec) { r['투고일'] = f.rec; got.push('투고일'); }
-        if (f.pub && !r['게재일']) { r['게재일'] = f.pub; got.push('게재일'); }
-        d.pdfNote = (f.rec || f.acc || f.pub)
-          ? '찾은 날짜 — 투고 ' + (f.rec || '없음') + ' · 승인 ' + (f.acc || '없음') + ' · 게재 ' + (f.pubs.join(', ') || '없음') +
-            (got.length ? '  →  ' + got.join('·') + '을 채웠습니다. 저장 전에 확인하세요.' : '')
-          : file.name + '에서 날짜를 찾지 못했습니다. 직접 입력하세요.';
+        var dup = w && !cur && rows('papers').filter(function (x) {
+          return String(x.DOI).toLowerCase().indexOf(w.doi.replace('https://doi.org/', '').toLowerCase()) >= 0;
+        })[0];
+        if (dup) { drawEditor(k, cur); return toast('이미 등록된 논문입니다 (' + dup.ID + '). 목록에서 그 논문을 열고 PDF를 넣으면 빈 칸과 투고일만 채웁니다.', true); }
+        var got = fillFromPdf(d, P, w, !!cur);
+        var f = P.dates;
+        d.pdfNote = (got.length ? got.join('·') + '을(를) 채웠습니다. ' : '채울 정보를 찾지 못했습니다. ') +
+          (P.doi ? (w ? 'DOI ' + P.doi + ' 기준. ' : 'DOI ' + P.doi + '를 조회하지 못해 PDF 글자로만 채웠습니다. ') : 'DOI가 없어 PDF 글자로만 채웠습니다. ') +
+          '날짜 — 투고 ' + (f.rec || '없음') + ' · 승인 ' + (f.acc || '없음') + ' · 게재 ' + (f.pubs.join(', ') || '없음') + '. 저장 전에 확인하세요.';
         drawEditor(k, cur);
-        toast(f.rec ? '투고일 ' + f.rec + '을 넣었습니다.' : 'PDF에서 투고일을 찾지 못했습니다.', !f.rec);
+        toast(got.length ? 'PDF에서 ' + got.length + '개 항목을 채웠습니다. 공동1저자(¹)·교신(*)과 내용을 확인하세요.' : 'PDF에서 정보를 찾지 못했습니다.', !got.length);
       }).catch(function (e) {
-        $('.t', drop).textContent = '여기에 끌어다 놓거나 파일을 고르면 첫 쪽에서 투고일을 읽어 옵니다';
+        $('.t', drop).textContent = PDF_HINT;
         toast('PDF를 읽지 못했습니다: ' + errMsg(e), true);
       });
     };
@@ -780,17 +785,113 @@ function loadPdfJs() {
   });
   return pdfLib;
 }
-function pdfText(file) {
+var PDF_HINT = '끌어다 놓거나 파일을 고르면 제목·저자·학술지·권호·쪽·DOI·투고일·게재일을 채웁니다';
+
+/** 첫 두 쪽을 읽어 { text, lines(1쪽 줄: s·h), doi, dates, title, authors, venue }를 돌려줍니다. */
+function pdfRead(file) {
   return Promise.all([loadPdfJs(), file.arrayBuffer()]).then(function (a) {
     return a[0].getDocument({ data: new Uint8Array(a[1]) }).promise;
   }).then(function (doc) {
     var ps = [];
     for (var i = 1; i <= Math.min(doc.numPages, 2); i++) {
-      ps.push(doc.getPage(i).then(function (p) { return p.getTextContent(); })
-        .then(function (t) { return t.items.map(function (x) { return x.str; }).join(' '); }));
+      ps.push(doc.getPage(i).then(function (p) {
+        var H = p.getViewport({ scale: 1 }).height;
+        return p.getTextContent().then(function (t) { return { H: H, items: t.items }; });
+      }));
     }
-    return Promise.all(ps).then(function (a) { doc.destroy(); return a.join(' ').replace(/\s+/g, ' '); });
+    return Promise.all(ps).then(function (pages) {
+      doc.destroy();
+      var text = pages.map(function (pg) { return pg.items.map(function (x) { return x.str; }).join(' '); }).join(' ').replace(/\s+/g, ' ');
+      var lines = pdfLines(pages[0]);
+      var t = pdfTitle(lines);
+      var doi = (text.match(/\b(10\.\d{4,9}\/[^\s"<>]+)/) || [])[1] || '';
+      doi = doi.replace(/[.,;:)\]]+$/, '');
+      var venue = (text.match(/(대한전기학회|한국[가-힣]{2,12}학회)\s*(?:\d{4}년도?\s*)?(?:[가-힣·]{0,12}\s*)?(?:하계|추계|춘계|동계)[가-힣]*\s*학술(?:대회|발표회)/) || [])[0] || '';
+      return { text: text, lines: lines, doi: doi, dates: pdfDates(text), title: t.title, authors: t.authors, venue: venue.replace(/\s+/g, ' ') };
+    });
   });
+}
+/** 1쪽 글자 조각을 줄로 묶습니다. h = 글자 크기 */
+function pdfLines(pg) {
+  var out = [], cur = null;
+  pg.items.forEach(function (it) {
+    if (!it.str || !it.transform) return;
+    var tr = it.transform, h = Math.round(Math.hypot(tr[2], tr[3]) * 10) / 10 || it.height, x = tr[4], y = tr[5];
+    if (cur && Math.abs(y - cur.y) <= Math.max(h, cur.h) * 0.5) {
+      if (x - cur.end > h * 0.15 && !/\s$/.test(cur.s)) cur.s += ' ';
+      cur.s += it.str; cur.end = x + (it.width || 0); cur.h = Math.max(cur.h, it.str.trim() ? h : 0);
+    } else {
+      if (cur) out.push(cur);
+      cur = { s: it.str, h: it.str.trim() ? h : 0, y: y, end: x + (it.width || 0), top: y > pg.H * 0.35 };
+    }
+  });
+  if (cur) out.push(cur);
+  return out.map(function (l) { l.s = l.s.replace(/\s+/g, ' ').trim(); return l; }).filter(function (l) { return l.s; });
+}
+var NOT_TITLE = /journal|transactions|proceedings|vol\.|issn|doi|논문지|학술대회|copyright|licen[cs]e|received|abstract|초록|요약/i;
+/** 가장 큰 글자의 줄(들) = 제목, 바로 아래 이름 줄 = 저자 */
+function pdfTitle(lines) {
+  var cand = lines.filter(function (l) { return l.top && l.s.length >= 6 && !NOT_TITLE.test(l.s); });
+  if (!cand.length) return { title: '', authors: [] };
+  var maxH = Math.max.apply(null, cand.map(function (l) { return l.h; }));
+  var i = lines.indexOf(cand.filter(function (l) { return l.h >= maxH - 0.6; })[0]), title = [];
+  while (i < lines.length && lines[i].h >= maxH - 0.6 && title.length < 4) title.push(lines[i++].s);
+  var authors = [];
+  for (var j = i; j < Math.min(lines.length, i + 4) && !authors.length; j++) authors = pdfNames(lines[j].s);
+  return { title: title.join(' ').replace(/\s*-\s+(?=[a-z])/g, '').replace(/\s+/g, ' ').trim(), authors: authors };
+}
+/** 저자 줄에서 이름만: 국문 "홍길동*·김철수†" / 영문 "Gil-Dong Hong, Chul Soo Kim, and Gu-Young Kwon" */
+function pdfNames(s) {
+  var ko = s.replace(/[*†‡§¶#⁎∗()\[\]\d,.·ㆍ･]+/g, ' ').replace(/\s및\s/g, ' ').trim().split(/\s+/);
+  if (ko.length && ko.every(function (w) { return /^[가-힣]{2,4}$/.test(w); })) return ko;
+  var en = s.replace(/[*†‡§¶#⁎∗\d]+/g, ' ').split(/\s*,\s*(?:and\s+)?|\s+and\s+|\s*&\s*/).map(function (n) { return n.replace(/\s+/g, ' ').trim(); }).filter(String);
+  if (en.length && en.length <= 30 && en.every(function (n) { return /^[A-Z][A-Za-z.'’\-]*(?: [A-Z][A-Za-z.'’\-]*){1,3}$/.test(n); })) {
+    return en.map(function (n) {   // 이름은 머리글자로: Gu-Young Kwon → G.-Y. Kwon
+      var p = n.split(' '), fam = p.pop();
+      return p.map(function (g) { return g.split('-').map(function (q) { return q[0].toUpperCase() + '.'; }).join('-'); }).join(' ') + ' ' + fam;
+    });
+  }
+  return [];
+}
+
+/** PDF(P)와 DOI 조회 결과(w)로 편집 중인 논문을 채웁니다. onlyEmpty: 기존 논문이면 빈 칸만(투고일은 항상). 채운 칸 이름 목록을 돌려줌. */
+function fillFromPdf(d, P, w, onlyEmpty) {
+  var r = d.row, got = [], ko = /[가-힣]/.test(P.title);
+  var put = function (c, v, force) {
+    v = v == null ? '' : String(v).trim();
+    if (!v || (onlyEmpty && !force && r[c]) || r[c] === v) return;
+    r[c] = v; got.push(SHORT[c] || c);
+  };
+  var kind = w ? (ko ? (w.kind === '국제 학술대회' ? '국내 학술대회' : '국내 저널') : w.kind) : (ko ? '국내 학술대회' : '');
+  var same = w && w.issn ? rows('papers').filter(function (x) { return x['ISSN/ISBN'] === w.issn && x['저널·학회명']; })[0] : null;
+  put('구분', kind);
+  put('논문 제목', ko || !w ? P.title : w.title);
+  put('저널·학회명', same ? same['저널·학회명'] : (w ? w.journal : P.venue));
+  var pub = [w && w.date, P.dates.pub].filter(Boolean).sort().pop();   // 온라인·오프라인 중 늦은 날
+  var head = P.lines.slice(0, 4).map(function (l) { return l.s; }).join(' ');
+  if (w) {
+    var page = String(w.page || '').replace(/^pp\.\s*/, '');
+    // IEEE 등 아티클 번호 저널: Crossref는 쪽수(1–11)만 주므로 PDF 머리말의 7자리 번호나 "Art. no." 를 씀
+    var art = (head.match(/Art(?:icle)?\.?\s*(?:no\.?|number)\s*[:.]?\s*(\d{4,8})/i) || [])[1] ||
+              (/^1[–-]\d+$/.test(page) ? (head.match(/\b(\d{7})\b/) || [])[1] : '');
+    if (art && /^1[–-]\d+$|^$/.test(page)) page = 'Art. ' + art;
+    put('연도', w.year || (pub || '').slice(0, 4)); put('월', w.month || (pub ? String(+pub.slice(5, 7)) : ''));
+    put('Vol.', w.volume); put('No.', w.issue);
+    put('페이지/Art. No.', page); put('ISSN/ISBN', w.issn); put('DOI', w.doi);
+    put('등재 구분', same ? same['등재 구분'] : (kind === '국제 저널' ? 'SCIE' : kind === '국내 저널' ? 'KCI' : ''));
+  } else {
+    if (P.doi) put('DOI', 'https://doi.org/' + P.doi);
+    var ym = head.match(/(\d{4})\s*[.년]\s*(\d{1,2})\s*[.월]/);   // 학술대회 머리말 "2026. 7. 15" · "2026년 7월"
+    if (ym && +ym[2] >= 1 && +ym[2] <= 12) { put('연도', ym[1]); put('월', String(+ym[2])); }
+  }
+  var names = ko || !w ? P.authors : w.authors;
+  if (names && names.length && (!onlyEmpty || !r['저자'])) {
+    d.authors = names.map(function (n) { return { name: n, first: false, corr: false }; });
+    got.push('저자');
+  }
+  put('투고일', P.dates.rec, true);
+  put('게재일', pub);
+  return got;
 }
 var MON3 = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
 var DATE_RE = '(\\d{1,2}(?:st|nd|rd|th)?\\s+[A-Za-z]{3,9}\\.?,?\\s+\\d{4}' +      // 12 March 2025
