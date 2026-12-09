@@ -100,6 +100,9 @@ h1{margin:0;font-size:26px;color:var(--navy)}
 .doi{display:flex;gap:8px;padding:14px;border-radius:10px;background:var(--teal-bg);border:1px solid #CDE6E1;align-items:center}
 .doi b{color:var(--teal-d);font-size:14px}
 .doi input{flex:1;min-height:40px;padding:0 10px;border:1px solid #B9D9D2;border-radius:8px;min-width:0}
+.doi.pdf{border-style:dashed;flex-wrap:wrap}.doi.pdf .t{flex:1;min-width:0;font-size:13px;color:var(--sub)}
+.doi.pdf.over{background:#DDF0EC;border-color:var(--teal-d)}
+.doi.pdf label.btn{cursor:pointer}
 .authors{border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .au{display:grid;grid-template-columns:28px minmax(0,1fr) 54px 54px 72px;gap:8px;align-items:center;padding:6px 10px;border-top:1px solid var(--line);font-size:13px}
 .au:first-child{border-top:0;background:var(--bg);font-weight:700;color:var(--sub);padding:8px 10px}
@@ -520,6 +523,9 @@ function drawEditor(k, cur) {
   var html = '<div class="edhead"><button class="btn sm back" id="back" type="button">← 목록</button><h2>' + (cur ? esc(cur.ID) + ' 수정' : '새 ' + LABEL[k]) + '</h2></div>';
   if (k === 'patents') html += '<div class="doi"><b>번호</b><input id="pno" placeholder="등록번호 또는 출원번호"><button class="btn sm pri" id="pnoGo">가져오기</button></div><small class="ex bar">예) 국내 등록 10-2984629 · 국내 출원 10-2020-0164721 · 미국 US 11,609,258 · PCT/KR2018/009811 · WO2019/083144 · Google Patents 주소</small>';
   if (k === 'papers' && !cur) html += '<div class="doi"><b>DOI</b><input id="doi" placeholder="10.1109/TIM.2026.1234567"><button class="btn sm pri" id="doiGo">가져오기</button></div><small class="ex bar">예) 10.1109/TIM.2026.1234567 또는 https://doi.org/10.3390/app16189308</small>';
+  if (k === 'papers') html += '<div class="doi pdf" id="pdfDrop"><b>원문 PDF</b><span class="t">여기에 끌어다 놓거나 파일을 고르면 첫 쪽에서 투고일을 읽어 옵니다</span>' +
+    '<label class="btn sm pri">PDF 선택<input type="file" id="pdfFile" accept="application/pdf,.pdf" hidden></label></div>' +
+    '<small class="ex bar">' + (d.pdfNote ? esc(d.pdfNote) : 'PDF는 이 브라우저 안에서 날짜만 읽고, 어디에도 올리거나 저장하지 않습니다.') + '</small>';
   html += '<div class="f">' + FIELDS[k].map(function (f) { return fieldHtml(k, f, r, d); }).join('') + '</div>';
   html += '<label class="chk"><input type="checkbox" id="show"' + (r['홈페이지 표시'] === 'Y' ? ' checked' : '') + '> 홈페이지에 표시</label>';
   if (d.confirm) {
@@ -727,6 +733,92 @@ function bindEditor(k, cur) {
       toast('DOI에서 가져왔습니다. 공동1저자(¹)·교신(*)만 체크하세요.');
     }).catch(function (e) { b.disabled = false; b.textContent = '가져오기'; toast(errMsg(e), true); });
   };
+  // 원문 PDF → 투고일
+  var drop = $('#pdfDrop', ed);
+  if (drop) {
+    var take = function (file) {
+      if (!file) return;
+      if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') return toast('PDF 파일만 읽을 수 있습니다.', true);
+      $('.t', drop).textContent = file.name + ' 읽는 중…';
+      pdfText(file).then(function (text) {
+        var f = pdfDates(text);
+        collect(k);
+        var r = d.row, got = [];
+        if (f.rec) { r['투고일'] = f.rec; got.push('투고일'); }
+        if (f.pub && !r['게재일']) { r['게재일'] = f.pub; got.push('게재일'); }
+        d.pdfNote = (f.rec || f.acc || f.pub)
+          ? '찾은 날짜 — 투고 ' + (f.rec || '없음') + ' · 승인 ' + (f.acc || '없음') + ' · 게재 ' + (f.pubs.join(', ') || '없음') +
+            (got.length ? '  →  ' + got.join('·') + '을 채웠습니다. 저장 전에 확인하세요.' : '')
+          : file.name + '에서 날짜를 찾지 못했습니다. 직접 입력하세요.';
+        drawEditor(k, cur);
+        toast(f.rec ? '투고일 ' + f.rec + '을 넣었습니다.' : 'PDF에서 투고일을 찾지 못했습니다.', !f.rec);
+      }).catch(function (e) {
+        $('.t', drop).textContent = '여기에 끌어다 놓거나 파일을 고르면 첫 쪽에서 투고일을 읽어 옵니다';
+        toast('PDF를 읽지 못했습니다: ' + errMsg(e), true);
+      });
+    };
+    $('#pdfFile', ed).onchange = function () { take(this.files[0]); this.value = ''; };
+    drop.ondragover = function (e) { e.preventDefault(); drop.classList.add('over'); };
+    drop.ondragleave = function () { drop.classList.remove('over'); };
+    drop.ondrop = function (e) { e.preventDefault(); drop.classList.remove('over'); take(e.dataTransfer.files[0]); };
+  }
+}
+
+/* ---------- 원문 PDF에서 날짜 읽기 ----------
+ * PDF는 브라우저 안에서만 읽습니다(서버·저장소로 보내지 않음). 첫 두 쪽의 글자에서
+ * IEEE "Manuscript received 12 March 2025; … accepted …", MDPI "Received: … / Published: …",
+ * Elsevier "Received …; Accepted …; Available online …", 국내 "접수일자: 2026. 3. 2" 같은 문구를 찾습니다. */
+var PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+var pdfLib = null;
+function loadPdfJs() {
+  if (!pdfLib) pdfLib = new Promise(function (ok, no) {
+    var s = document.createElement('script');
+    s.src = PDFJS + 'pdf.min.js';
+    s.onload = function () { window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js'; ok(window.pdfjsLib); };
+    s.onerror = function () { pdfLib = null; no(new Error('PDF 읽기 도구를 불러오지 못했습니다. 인터넷 연결을 확인하세요.')); };
+    document.head.appendChild(s);
+  });
+  return pdfLib;
+}
+function pdfText(file) {
+  return Promise.all([loadPdfJs(), file.arrayBuffer()]).then(function (a) {
+    return a[0].getDocument({ data: new Uint8Array(a[1]) }).promise;
+  }).then(function (doc) {
+    var ps = [];
+    for (var i = 1; i <= Math.min(doc.numPages, 2); i++) {
+      ps.push(doc.getPage(i).then(function (p) { return p.getTextContent(); })
+        .then(function (t) { return t.items.map(function (x) { return x.str; }).join(' '); }));
+    }
+    return Promise.all(ps).then(function (a) { doc.destroy(); return a.join(' ').replace(/\s+/g, ' '); });
+  });
+}
+var MON3 = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
+var DATE_RE = '(\\d{1,2}(?:st|nd|rd|th)?\\s+[A-Za-z]{3,9}\\.?,?\\s+\\d{4}' +      // 12 March 2025
+  '|[A-Za-z]{3,9}\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?,?\\s+\\d{4}' +                  // March 12, 2025
+  '|\\d{4}\\s*[.\\-/년]\\s*\\d{1,2}\\s*[.\\-/월]\\s*\\d{1,2})';                  // 2026. 3. 2 · 2026-03-02 · 2026년 3월 2일
+function isoDate(s) {
+  var y, mo, dd, m = s.match(/(\d{4})\s*[.\-\/년]\s*(\d{1,2})\s*[.\-\/월]\s*(\d{1,2})/);
+  if (m) { y = +m[1]; mo = +m[2]; dd = +m[3]; }
+  else {
+    var w = s.match(/[A-Za-z]{3,9}/), n = s.match(/\d+/g) || [];
+    mo = w ? MON3.indexOf(w[0].slice(0, 3).toLowerCase()) + 1 : 0;
+    y = +(n.filter(function (x) { return x.length === 4; })[0] || 0);
+    dd = +(n.filter(function (x) { return x.length <= 2; })[0] || 0);
+  }
+  if (y < 1990 || y > 2100 || !(mo >= 1 && mo <= 12) || !(dd >= 1 && dd <= 31)) return '';
+  return y + '-' + ('0' + mo).slice(-2) + '-' + ('0' + dd).slice(-2);
+}
+function datesAfter(text, keys) {
+  var re = new RegExp('(?:' + keys + ')\\s*(?:date|on|일자|일)?\\s*[:：]?\\s*' + DATE_RE, 'gi'), m, out = [];
+  while ((m = re.exec(text))) { var v = isoDate(m[1]); if (v && out.indexOf(v) < 0) out.push(v); }
+  return out.sort();
+}
+function pdfDates(text) {
+  var rec = datesAfter(text, 'received|접수|투고');
+  var acc = datesAfter(text, 'accepted|게재\\s*확정|채택|심사\\s*완료');
+  var pubs = datesAfter(text, 'published(?:\\s+online)?|date of publication|date of current version|available online|게재|발행');
+  // 투고일은 가장 이른 접수일, 게재일은 늦은 날(오프라인 게재가 온라인보다 늦으면 그 날)
+  return { rec: rec[0] || '', acc: acc[acc.length - 1] || '', pub: pubs[pubs.length - 1] || '', pubs: pubs };
 }
 
 function askLogoDelete(k, cur, key) {
