@@ -670,6 +670,7 @@ function tidyLedger_(ss, data, now) {
     ['', '', ''],
     ['IF · JCR 상위%', 'JCR(Clarivate) 기준. 상위% = 100 − JIF Percentile, 분야가 여럿이면 가장 유리한 분야.', ''],
     ['저자 표기', '¹ = 공동 제1저자, * = 교신저자. 본인 역할은 저자 표기에서 자동 계산.', ''],
+    ['투고일 · 게재일', '저널: 투고일 = 원고 접수(Received)일, 게재일 = 온라인·인쇄 게재일 중 늦은 날. 학술대회: 투고일 = 원고(초록) 제출 마감일, 게재일 = 발표(개최 시작)일.', ''],
     ['마지막 갱신', Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm'), '']
   ];
   g.getRange(1, 1, L.length, 3).setValues(L).setVerticalAlignment('top').setFontSize(10);
@@ -680,7 +681,8 @@ function tidyLedger_(ss, data, now) {
   g.getRange(17, 2).setNumberFormat('#,##0');
   g.getRange(19, 2, 1, 2).merge().setWrap(true);
   g.getRange(20, 2, 1, 2).merge().setWrap(true);
-  g.getRange(19, 1, 3, 1).setFontWeight('bold');
+  g.getRange(21, 2, 1, 2).merge().setWrap(true);
+  g.getRange(19, 1, 4, 1).setFontWeight('bold');
   g.setColumnWidth(1, 220).setColumnWidth(2, 260).setColumnWidth(3, 260);
   g.setRowHeight(2, 36);
   lock_(g);
